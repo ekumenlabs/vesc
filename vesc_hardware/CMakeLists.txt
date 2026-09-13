@@ -63,8 +63,19 @@ ament_export_dependencies(
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_gmock REQUIRED)
   find_package(ament_lint_auto REQUIRED)
+  find_package(ros2_control_test_assets REQUIRED)
   ament_lint_auto_find_test_dependencies()
+
+  ament_add_gmock(test_load_vesc_hardware
+    test/test_load_vesc_hardware.cpp)
+  target_include_directories(test_load_vesc_hardware PRIVATE include)
+  ament_target_dependencies(test_load_vesc_hardware
+    hardware_interface
+    rclcpp
+    ros2_control_test_assets
+  )
 endif()
 
 ament_package()
