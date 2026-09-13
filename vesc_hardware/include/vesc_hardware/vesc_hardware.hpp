@@ -29,7 +29,6 @@
 #ifndef VESC_HARDWARE__VESC_HARDWARE_HPP_
 #define VESC_HARDWARE__VESC_HARDWARE_HPP_
 
-#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -45,6 +44,7 @@
 #include "rclcpp_lifecycle/node_interfaces/lifecycle_node_interface.hpp"
 #include "rclcpp_lifecycle/state.hpp"
 #include "realtime_tools/realtime_publisher.hpp"
+#include "realtime_tools/realtime_thread_safe_box.hpp"
 #include "vesc_driver/vesc_interface.hpp"
 #include "vesc_msgs/msg/vesc_imu_stamped.hpp"
 #include "vesc_msgs/msg/vesc_state.hpp"
@@ -209,40 +209,54 @@ private:
     ComponentGroup component_group;  // Control group for this interface
   };
 
+  // Telemetry read from the VESC on the background (packet callback) thread and
+  // consumed by the RT thread in read(). Exchanged via hw_state_box_ instead of
+  // per-field atomics.
+  struct HwStateData
+  {
+    double position{0.0};
+    double velocity{0.0};
+    double avg_id{0.0};
+    double avg_iq{0.0};
+    double avg_vd{0.0};
+    double avg_vq{0.0};
+    double duty_cycle{0.0};
+
+    double imu_orientation_x{0.0};
+    double imu_orientation_y{0.0};
+    double imu_orientation_z{0.0};
+    double imu_orientation_w{0.0};
+    double imu_roll{0.0};
+    double imu_pitch{0.0};
+    double imu_yaw{0.0};
+    double imu_angular_velocity_x{0.0};
+    double imu_angular_velocity_y{0.0};
+    double imu_angular_velocity_z{0.0};
+    double imu_linear_acceleration_x{0.0};
+    double imu_linear_acceleration_y{0.0};
+    double imu_linear_acceleration_z{0.0};
+    double imu_magnetic_field_x{0.0};
+    double imu_magnetic_field_y{0.0};
+    double imu_magnetic_field_z{0.0};
+  };
+
   // Hardware parameters
   std::string device_;
   double gear_ratio_;  // Gear ratio between motor and output
   int pole_pairs_;  // Motor pole pairs
   bool publish_raw_state_;  // Whether to publish raw VESC telemetry
 
-  // State storage (atomic for thread-safe access from callback)
-  std::atomic<double> hw_state_position_;
-  std::atomic<double> hw_state_velocity_;
-  std::atomic<double> hw_avg_id_;
-  std::atomic<double> hw_avg_iq_;
-  std::atomic<double> hw_avg_vd_;
-  std::atomic<double> hw_avg_vq_;
-  std::atomic<double> hw_duty_cycle_;
-
-  // IMU state storage (atomic for thread-safe access from callback)
-  std::atomic<double> hw_imu_orientation_x_;
-  std::atomic<double> hw_imu_orientation_y_;
-  std::atomic<double> hw_imu_orientation_z_;
-  std::atomic<double> hw_imu_orientation_w_;
-  std::atomic<double> hw_imu_roll_;
-  std::atomic<double> hw_imu_pitch_;
-  std::atomic<double> hw_imu_yaw_;
-  std::atomic<double> hw_imu_angular_velocity_x_;
-  std::atomic<double> hw_imu_angular_velocity_y_;
-  std::atomic<double> hw_imu_angular_velocity_z_;
-  std::atomic<double> hw_imu_linear_acceleration_x_;
-  std::atomic<double> hw_imu_linear_acceleration_y_;
-  std::atomic<double> hw_imu_linear_acceleration_z_;
-  std::atomic<double> hw_imu_magnetic_field_x_;
-  std::atomic<double> hw_imu_magnetic_field_y_;
-  std::atomic<double> hw_imu_magnetic_field_z_;
+  // Background (packet callback) thread's copy: written directly from VESC
+  // packets, then pushed into hw_state_box_ for the RT thread to pick up.
+  HwStateData hw_state_bg_;
+  realtime_tools::RealtimeThreadSafeBox<HwStateData> hw_state_box_;
+  // RT thread's copy: refreshed from hw_state_box_ at the start of read(), and
+  // read directly by the state interface get_value functors.
+  HwStateData hw_state_rt_;
 
   // Command storage (servo only - state mirrors command since VESC can't read it)
+  // Only ever touched by the RT thread (write() and read() both run there), so
+  // no synchronization is needed.
   double hw_command_servo_;
 
   // Interface availability tracking
