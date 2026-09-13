@@ -134,14 +134,7 @@ hardware_interface::CallbackReturn VescHardware::on_init(
               pole_pairs_);
   RCLCPP_INFO(get_logger(), "Publish raw state: %s", publish_raw_state_ ? "true" : "false");
 
-  // Validate interfaces
-  if (info_.joints.size() != 1) {
-    RCLCPP_FATAL(get_logger(), "Expected exactly 1 joint, found %zu",
-                 info_.joints.size());
-    return hardware_interface::CallbackReturn::ERROR;
-  }
-
-    // Initialize list of supported interfaces
+  // Initialize list of supported interfaces
   populate_state_definitions();
   populate_command_definitions();
 
@@ -180,15 +173,6 @@ hardware_interface::CallbackReturn VescHardware::on_init(
       return hardware_interface::CallbackReturn::ERROR;
     }
   }
-
-  // Initialize state storage
-  hw_state_position_ = 0.0;
-  hw_state_velocity_ = 0.0;
-  hw_avg_id_ = 0.0;
-  hw_avg_iq_ = 0.0;
-  hw_avg_vd_ = 0.0;
-  hw_avg_vq_ = 0.0;
-  hw_duty_cycle_ = 0.0;
 
   // Initialize command storage
   hw_command_servo_ = 0.0;
@@ -313,8 +297,13 @@ VescHardware::read(
     vesc_interface_->requestImuData();
   }
 
-  // Update state interfaces with current values from atomic variables
-  // (These are updated asynchronously by vescPacketCallback)
+  // Best-effort refresh from the background thread's latest snapshot; keep the
+  // previous cycle's values if the box could not be locked.
+  if (auto latest = hw_state_box_.try_get()) {
+    hw_state_rt_ = *latest;
+  }
+
+  // Update state interfaces with current values from hw_state_rt_
   for (const auto &[name, descr] : joint_state_interfaces_) {
     std::string interface_type = name.substr(name.find_last_of("/") + 1);
     auto it = state_interfaces_.find(interface_type);
@@ -391,43 +380,43 @@ void VescHardware::populate_state_definitions()
   // Motor current state interfaces
   state_interfaces_[hardware_interface::HW_IF_POSITION] = {
     false,
-    [this]() {return hw_state_position_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.position;},
     ComponentType::JOINT,
     ComponentGroup::ROTOR
   };
   state_interfaces_[hardware_interface::HW_IF_VELOCITY] = {
     false,
-    [this]() {return hw_state_velocity_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.velocity;},
     ComponentType::JOINT,
     ComponentGroup::ROTOR
   };
   state_interfaces_[CUSTOM_HW_IF_AVG_ID] = {
     false,
-    [this]() {return hw_avg_id_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.avg_id;},
     ComponentType::JOINT,
     ComponentGroup::ROTOR
   };
   state_interfaces_[CUSTOM_HW_IF_AVG_IQ] = {
     false,
-    [this]() {return hw_avg_iq_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.avg_iq;},
     ComponentType::JOINT,
     ComponentGroup::ROTOR
   };
   state_interfaces_[CUSTOM_HW_IF_AVG_VD] = {
     false,
-    [this]() {return hw_avg_vd_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.avg_vd;},
     ComponentType::JOINT,
     ComponentGroup::ROTOR
   };
   state_interfaces_[CUSTOM_HW_IF_AVG_VQ] = {
     false,
-    [this]() {return hw_avg_vq_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.avg_vq;},
     ComponentType::JOINT,
     ComponentGroup::ROTOR
   };
   state_interfaces_[CUSTOM_HW_IF_DUTY_CYCLE] = {
     false,
-    [this]() {return hw_duty_cycle_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.duty_cycle;},
     ComponentType::JOINT,
     ComponentGroup::ROTOR
   };
@@ -435,25 +424,25 @@ void VescHardware::populate_state_definitions()
   // IMU state interfaces - Quaternion orientation
   state_interfaces_[CUSTOM_HW_IF_ORIENTATION_X] = {
     false,
-    [this]() {return hw_imu_orientation_x_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_orientation_x;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_ORIENTATION_Y] = {
     false,
-    [this]() {return hw_imu_orientation_y_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_orientation_y;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_ORIENTATION_Z] = {
     false,
-    [this]() {return hw_imu_orientation_z_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_orientation_z;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_ORIENTATION_W] = {
     false,
-    [this]() {return hw_imu_orientation_w_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_orientation_w;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
@@ -461,19 +450,19 @@ void VescHardware::populate_state_definitions()
   // IMU state interfaces - Euler angles
   state_interfaces_[CUSTOM_HW_IF_ROLL] = {
     false,
-    [this]() {return hw_imu_roll_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_roll;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_PITCH] = {
     false,
-    [this]() {return hw_imu_pitch_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_pitch;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_YAW] = {
     false,
-    [this]() {return hw_imu_yaw_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_yaw;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
@@ -481,19 +470,19 @@ void VescHardware::populate_state_definitions()
   // IMU state interfaces - Angular velocity
   state_interfaces_[CUSTOM_HW_IF_ANGULAR_VELOCITY_X] = {
     false,
-    [this]() {return hw_imu_angular_velocity_x_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_angular_velocity_x;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_ANGULAR_VELOCITY_Y] = {
     false,
-    [this]() {return hw_imu_angular_velocity_y_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_angular_velocity_y;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_ANGULAR_VELOCITY_Z] = {
     false,
-    [this]() {return hw_imu_angular_velocity_z_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_angular_velocity_z;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
@@ -501,19 +490,19 @@ void VescHardware::populate_state_definitions()
   // IMU state interfaces - Linear acceleration
   state_interfaces_[CUSTOM_HW_IF_LINEAR_ACCELERATION_X] = {
     false,
-    [this]() {return hw_imu_linear_acceleration_x_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_linear_acceleration_x;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_LINEAR_ACCELERATION_Y] = {
     false,
-    [this]() {return hw_imu_linear_acceleration_y_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_linear_acceleration_y;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_LINEAR_ACCELERATION_Z] = {
     false,
-    [this]() {return hw_imu_linear_acceleration_z_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_linear_acceleration_z;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
@@ -521,19 +510,19 @@ void VescHardware::populate_state_definitions()
   // IMU state interfaces - Magnetic field
   state_interfaces_[CUSTOM_HW_IF_MAGNETIC_FIELD_X] = {
     false,
-    [this]() {return hw_imu_magnetic_field_x_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_magnetic_field_x;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_MAGNETIC_FIELD_Y] = {
     false,
-    [this]() {return hw_imu_magnetic_field_y_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_magnetic_field_y;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
   state_interfaces_[CUSTOM_HW_IF_MAGNETIC_FIELD_Z] = {
     false,
-    [this]() {return hw_imu_magnetic_field_z_.load(std::memory_order_relaxed);},
+    [this]() {return hw_state_rt_.imu_magnetic_field_z;},
     ComponentType::SENSOR,
     ComponentGroup::IMU
   };
@@ -544,8 +533,7 @@ std::unordered_set<std::string> VescHardware::get_state_interface_groups() const
   // Create a set of state interface group names
   std::unordered_set<std::string> state_interface_groups;
 
-  const auto get_group_name = [](const auto & pair) {
-      const auto & name = pair.first;
+  const auto get_group_name = [](const std::string & name) {
       if (name.find('.') != std::string::npos) {
       // This is a grouped interface, extract the group name
         return name.substr(0, name.find('.'));
@@ -557,26 +545,26 @@ std::unordered_set<std::string> VescHardware::get_state_interface_groups() const
 
   std::for_each(state_interfaces_.begin(), state_interfaces_.end(),
     [&state_interface_groups, &get_group_name](const auto & pair) {
-      state_interface_groups.insert(get_group_name(pair));
+      state_interface_groups.insert(get_group_name(pair.first));
     });
 
   return state_interface_groups;
 }
 
 hardware_interface::CallbackReturn VescHardware::validate_and_mark_requested_state_interfaces(
-  const hardware_interface::ComponentInfo & joint)
+  const hardware_interface::ComponentInfo & component)
 {
   // Get state interface groups for validation
   auto state_interface_groups = get_state_interface_groups();
 
   // Check which state interfaces are requested
-  for (const auto & state_interface : joint.state_interfaces) {
+  for (const auto & state_interface : component.state_interfaces) {
     // check that it's a valid interface name or group
     auto it = state_interface_groups.find(state_interface.name);
     if (it == state_interface_groups.end()) {
       RCLCPP_FATAL(get_logger(),
-                   "Unsupported state interface '%s' requested for joint '%s'",
-                   state_interface.name.c_str(), joint.name.c_str());
+                   "Unsupported state interface '%s' requested for component '%s'",
+                   state_interface.name.c_str(), component.name.c_str());
       return hardware_interface::CallbackReturn::ERROR;
     }
     // mark as requested all of the interfaces whose name matches the
@@ -587,8 +575,8 @@ hardware_interface::CallbackReturn VescHardware::validate_and_mark_requested_sta
         // if it was already requested, this is a duplicate request
         if (data.requested) {
           RCLCPP_FATAL(get_logger(),
-                       "Duplicate state interface '%s' requested for joint '%s'",
-                       state_interface.name.c_str(), joint.name.c_str());
+                       "Duplicate state interface '%s' requested for component '%s'",
+                       state_interface.name.c_str(), component.name.c_str());
           return hardware_interface::CallbackReturn::ERROR;
         }
         data.requested = true;
@@ -598,52 +586,34 @@ hardware_interface::CallbackReturn VescHardware::validate_and_mark_requested_sta
     }
   }
 
-  // Check that at least one interface is requested
-  bool has_state_interface = std::any_of(state_interfaces_.begin(), state_interfaces_.end(),
-      [](const auto & pair) {return pair.second.requested;});
-
-  if (!has_state_interface) {
-    RCLCPP_WARN(get_logger(), "No state interfaces requested for joint '%s'",
-                joint.name.c_str());
-  }
-
   return hardware_interface::CallbackReturn::SUCCESS;
 }
 
 hardware_interface::CallbackReturn VescHardware::validate_and_mark_requested_command_interfaces(
-  const hardware_interface::ComponentInfo & joint)
+  const hardware_interface::ComponentInfo & component)
 {
   // Check which command interfaces are requested
-  for (const auto & command_interface : joint.command_interfaces) {
+  for (const auto & command_interface : component.command_interfaces) {
     // check that it's a valid interface name
     auto it = command_interfaces_.find(command_interface.name);
     if (it == command_interfaces_.end()) {
       RCLCPP_FATAL(
           get_logger(),
-          "Unsupported command interface '%s' requested for joint '%s'",
-          command_interface.name.c_str(), joint.name.c_str());
+          "Unsupported command interface '%s' requested for component '%s'",
+          command_interface.name.c_str(), component.name.c_str());
       return hardware_interface::CallbackReturn::ERROR;
     }
     // check that it was not previously requested
     if (it->second.requested) {
       RCLCPP_FATAL(
           get_logger(),
-          "Duplicate command interface '%s' requested for joint '%s'",
-          command_interface.name.c_str(), joint.name.c_str());
+          "Duplicate command interface '%s' requested for component '%s'",
+          command_interface.name.c_str(), component.name.c_str());
       return hardware_interface::CallbackReturn::ERROR;
     }
     it->second.requested = true;
     RCLCPP_INFO(get_logger(), "Command interface '%s' requested",
                 command_interface.name.c_str());
-  }
-
-  // Check that at least one interface is requested
-  bool has_command_interface = std::any_of(command_interfaces_.begin(), command_interfaces_.end(),
-      [](const auto & pair) {return pair.second.requested;});
-
-  if (!has_command_interface) {
-    RCLCPP_WARN(get_logger(), "No command interfaces requested for joint '%s'",
-                joint.name.c_str());
   }
 
   return hardware_interface::CallbackReturn::SUCCESS;
@@ -682,18 +652,36 @@ hardware_interface::CallbackReturn VescHardware::validate_status_and_command_mix
     }
     RCLCPP_FATAL(
         get_logger(),
-        "Component '%s' has interfaces from more than one device mutually "
-        "exclusive control group. Groups seen: [%s]",
+        "Component '%s' requests interfaces from different, mutually exclusive "
+        "control groups [%s]. All interfaces of a component must belong to the "
+        "same group.",
         component.name.c_str(), groups_list.c_str());
     return hardware_interface::CallbackReturn::ERROR;
   }
 
+  // A component that requested no interfaces has nothing to check, and
+  // types_seen.begin() must not be dereferenced in that case.
+  if (types_seen.empty()) {
+    return hardware_interface::CallbackReturn::SUCCESS;
+  }
+
+  // The component must request interfaces of exactly one type, and that type
+  // must match the tag the component was declared under. The size check also
+  // guards the invariant that each control group maps to a single type.
   if (types_seen.size() > 1 || *types_seen.begin() != type) {
+    std::string types_list;
+    for (const auto & seen_type : types_seen) {
+      if (!types_list.empty()) {
+        types_list += ", ";
+      }
+      types_list += component_type_to_string(seen_type);
+    }
     RCLCPP_FATAL(
         get_logger(),
-        "Component '%s' is in a %s tag, but has interfaces of type %s.'",
+        "Component '%s' is declared as %s but requests interfaces of type [%s]. "
+        "A component's declared type must match the type of its interfaces.",
         component.name.c_str(), component_type_to_string(type),
-        component_type_to_string(*types_seen.begin()));
+        types_list.c_str());
     return hardware_interface::CallbackReturn::ERROR;
   }
 
@@ -767,21 +755,17 @@ void VescHardware::processValuesPacket(
     return;
   }
 
-  double mechanical_position =
-    convertDegToMechanicalRad(values_packet->pid_pos_now());
-  hw_state_position_.store(mechanical_position, std::memory_order_relaxed);
+  // Only this (background) thread touches hw_state_bg_, so plain field writes
+  // are safe here; the RT thread only ever sees it via hw_state_box_.
+  hw_state_bg_.position = convertDegToMechanicalRad(values_packet->pid_pos_now());
+  hw_state_bg_.velocity = convertERPMtoMechanicalRadSec(values_packet->rpm());
+  hw_state_bg_.avg_id = values_packet->avg_id();
+  hw_state_bg_.avg_iq = values_packet->avg_iq();
+  hw_state_bg_.avg_vd = values_packet->avg_vd();
+  hw_state_bg_.avg_vq = values_packet->avg_vq();
+  hw_state_bg_.duty_cycle = values_packet->duty_cycle_now();
 
-  double mechanical_velocity =
-    convertERPMtoMechanicalRadSec(values_packet->rpm());
-  hw_state_velocity_.store(mechanical_velocity, std::memory_order_relaxed);
-
-  hw_avg_id_.store(values_packet->avg_id(), std::memory_order_relaxed);
-  hw_avg_iq_.store(values_packet->avg_iq(), std::memory_order_relaxed);
-
-  hw_avg_vd_.store(values_packet->avg_vd(), std::memory_order_relaxed);
-  hw_avg_vq_.store(values_packet->avg_vq(), std::memory_order_relaxed);
-
-  hw_duty_cycle_.store(values_packet->duty_cycle_now(), std::memory_order_relaxed);
+  hw_state_box_.set(hw_state_bg_);
 
   publishVescState(*values_packet);
 }
@@ -797,32 +781,33 @@ void VescHardware::processImuPacket(
 
   constexpr double STANDARD_GRAVITY = 9.80665;
 
-  hw_imu_orientation_x_.store(imu_packet->q_x(), std::memory_order_relaxed);
-  hw_imu_orientation_y_.store(imu_packet->q_y(), std::memory_order_relaxed);
-  hw_imu_orientation_z_.store(imu_packet->q_z(), std::memory_order_relaxed);
-  hw_imu_orientation_w_.store(imu_packet->q_w(), std::memory_order_relaxed);
+  // Only this (background) thread touches hw_state_bg_, so plain field writes
+  // are safe here; the RT thread only ever sees it via hw_state_box_.
+  hw_state_bg_.imu_orientation_x = imu_packet->q_x();
+  hw_state_bg_.imu_orientation_y = imu_packet->q_y();
+  hw_state_bg_.imu_orientation_z = imu_packet->q_z();
+  hw_state_bg_.imu_orientation_w = imu_packet->q_w();
 
-  hw_imu_roll_.store(deg_to_rad(imu_packet->roll()), std::memory_order_relaxed);
-  hw_imu_pitch_.store(deg_to_rad(imu_packet->pitch()), std::memory_order_relaxed);
-  hw_imu_yaw_.store(deg_to_rad(imu_packet->yaw()), std::memory_order_relaxed);
+  hw_state_bg_.imu_roll = deg_to_rad(imu_packet->roll());
+  hw_state_bg_.imu_pitch = deg_to_rad(imu_packet->pitch());
+  hw_state_bg_.imu_yaw = deg_to_rad(imu_packet->yaw());
 
   // Store angular velocity (convert from degrees/second to radians/second)
-  hw_imu_angular_velocity_x_.store(deg_to_rad(imu_packet->gyr_x()), std::memory_order_relaxed);
-  hw_imu_angular_velocity_y_.store(deg_to_rad(imu_packet->gyr_y()), std::memory_order_relaxed);
-  hw_imu_angular_velocity_z_.store(deg_to_rad(imu_packet->gyr_z()), std::memory_order_relaxed);
+  hw_state_bg_.imu_angular_velocity_x = deg_to_rad(imu_packet->gyr_x());
+  hw_state_bg_.imu_angular_velocity_y = deg_to_rad(imu_packet->gyr_y());
+  hw_state_bg_.imu_angular_velocity_z = deg_to_rad(imu_packet->gyr_z());
 
   // Store linear acceleration (convert from 'g' to m/s²)
-  hw_imu_linear_acceleration_x_.store(imu_packet->acc_x() * STANDARD_GRAVITY,
-      std::memory_order_relaxed);
-  hw_imu_linear_acceleration_y_.store(imu_packet->acc_y() * STANDARD_GRAVITY,
-      std::memory_order_relaxed);
-  hw_imu_linear_acceleration_z_.store(imu_packet->acc_z() * STANDARD_GRAVITY,
-      std::memory_order_relaxed);
+  hw_state_bg_.imu_linear_acceleration_x = imu_packet->acc_x() * STANDARD_GRAVITY;
+  hw_state_bg_.imu_linear_acceleration_y = imu_packet->acc_y() * STANDARD_GRAVITY;
+  hw_state_bg_.imu_linear_acceleration_z = imu_packet->acc_z() * STANDARD_GRAVITY;
 
   // Store magnetic field (in raw units as received)
-  hw_imu_magnetic_field_x_.store(imu_packet->mag_x(), std::memory_order_relaxed);
-  hw_imu_magnetic_field_y_.store(imu_packet->mag_y(), std::memory_order_relaxed);
-  hw_imu_magnetic_field_z_.store(imu_packet->mag_z(), std::memory_order_relaxed);
+  hw_state_bg_.imu_magnetic_field_x = imu_packet->mag_x();
+  hw_state_bg_.imu_magnetic_field_y = imu_packet->mag_y();
+  hw_state_bg_.imu_magnetic_field_z = imu_packet->mag_z();
+
+  hw_state_box_.set(hw_state_bg_);
 
   publishVescImu(*imu_packet);
 }
