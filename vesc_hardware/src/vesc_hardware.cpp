@@ -581,9 +581,9 @@ hardware_interface::CallbackReturn VescHardware::validate_and_mark_requested_sta
         }
         data.requested = true;
       }
-      RCLCPP_INFO(get_logger(), "State interface '%s' requested",
-                  state_interface.name.c_str());
     }
+    RCLCPP_INFO(get_logger(), "State interface '%s' requested",
+                state_interface.name.c_str());
   }
 
   return hardware_interface::CallbackReturn::SUCCESS;
