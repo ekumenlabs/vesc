@@ -616,6 +616,16 @@ hardware_interface::CallbackReturn VescHardware::validate_and_mark_requested_com
                 command_interface.name.c_str());
   }
 
+  // A single VESC can only be commanded in one control mode at a time.
+  if (component.command_interfaces.size() > 1) {
+    RCLCPP_FATAL(
+        get_logger(),
+        "Component '%s' requests more than one command interface, but only a "
+        "single control mode can be active at a time.",
+        component.name.c_str());
+    return hardware_interface::CallbackReturn::ERROR;
+  }
+
   return hardware_interface::CallbackReturn::SUCCESS;
 }
 
