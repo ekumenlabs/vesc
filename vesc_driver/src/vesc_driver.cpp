@@ -38,6 +38,7 @@
 #include <cmath>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 namespace vesc_driver
@@ -71,7 +72,7 @@ VescDriver::VescDriver(const rclcpp::NodeOptions & options)
   // attempt to connect to the serial port
   try {
     vesc_.connect(port);
-  } catch (SerialException e) {
+  } catch (SerialException & e) {
     RCLCPP_FATAL(get_logger(), "Failed to connect to the VESC, %s.", e.what());
     rclcpp::shutdown();
     return;
@@ -103,8 +104,14 @@ VescDriver::VescDriver(const rclcpp::NodeOptions & options)
   servo_sub_ = create_subscription<Float64>(
     "commands/servo/position", rclcpp::QoS{10}, std::bind(&VescDriver::servoCallback, this, _1));
 
-  // create a 50Hz timer, used for state machine & polling VESC telemetry
-  timer_ = create_wall_timer(20ms, std::bind(&VescDriver::timerCallback, this));
+  const double polling_frequency = declare_parameter<double>("polling_frequency", 50.0);
+  if (!std::isfinite(polling_frequency) || polling_frequency <= 0.0) {
+    throw std::invalid_argument("polling_frequency must be a finite, positive value");
+  }
+
+  // Poll VESC telemetry at the configured frequency (50 Hz by default).
+  const auto polling_period = std::chrono::duration<double>(1.0 / polling_frequency);
+  timer_ = create_wall_timer(polling_period, std::bind(&VescDriver::timerCallback, this));
 }
 
 /* TODO or TO-THINKABOUT LIST
@@ -163,6 +170,8 @@ void VescDriver::vescPacketCallback(const std::shared_ptr<VescPacket const> & pa
     auto state_msg = VescStateStamped();
     state_msg.header.stamp = now();
 
+    state_msg.state.temp_fet = values->temp_fet();
+    state_msg.state.temp_motor = values->temp_motor();
     state_msg.state.voltage_input = values->v_in();
     state_msg.state.current_motor = values->avg_motor_current();
     state_msg.state.current_input = values->avg_input_current();
@@ -231,13 +240,15 @@ void VescDriver::vescPacketCallback(const std::shared_ptr<VescPacket const> & pa
     imu_msg.imu.orientation.y = imuData->q_y();
     imu_msg.imu.orientation.z = imuData->q_z();
 
-    std_imu_msg.linear_acceleration.x = imuData->acc_x();
-    std_imu_msg.linear_acceleration.y = imuData->acc_y();
-    std_imu_msg.linear_acceleration.z = imuData->acc_z();
+    constexpr double STANDARD_GRAVITY = 9.80665;
+    std_imu_msg.linear_acceleration.x = imuData->acc_x() * STANDARD_GRAVITY;
+    std_imu_msg.linear_acceleration.y = imuData->acc_y() * STANDARD_GRAVITY;
+    std_imu_msg.linear_acceleration.z = imuData->acc_z() * STANDARD_GRAVITY;
 
-    std_imu_msg.angular_velocity.x = imuData->gyr_x();
-    std_imu_msg.angular_velocity.y = imuData->gyr_y();
-    std_imu_msg.angular_velocity.z = imuData->gyr_z();
+    constexpr double DEGREES_TO_RADIANS = M_PI / 180.0;
+    std_imu_msg.angular_velocity.x = imuData->gyr_x() * DEGREES_TO_RADIANS;
+    std_imu_msg.angular_velocity.y = imuData->gyr_y() * DEGREES_TO_RADIANS;
+    std_imu_msg.angular_velocity.z = imuData->gyr_z() * DEGREES_TO_RADIANS;
 
     std_imu_msg.orientation.w = imuData->q_w();
     std_imu_msg.orientation.x = imuData->q_x();
