@@ -38,7 +38,6 @@ UBUNTU_DISTRO=
 # Returns non-zero for unknown distributions.
 function ubuntu_distro_for {
     case "$1" in
-    humble) echo "jammy" ;;
     jazzy) echo "noble" ;;
     *) return 1 ;;
     esac
@@ -54,7 +53,7 @@ function print_help {
     echo ""
     echo "Options:"
     echo "  -b | --build                 Build the image before starting the container."
-    echo "  -d | --distro DISTRO         ROS 2 distribution to use: humble or jazzy (default)."
+    echo "  -d | --distro DISTRO         ROS 2 distribution to use: jazzy (default)."
     echo "  -h | --help                  Display this help message."
     echo "  --                           Pass everything after this as command and arguments to docker run."
     echo ""
@@ -63,7 +62,6 @@ function print_help {
     echo "  $(basename $0) -- bash                  # Run bash in container"
     echo "  $(basename $0) -- ros2 topic list       # Run ROS 2 command"
     echo "  $(basename $0) --build -- bash          # Build image then run bash"
-    echo "  $(basename $0) -d humble --build -- bash # Build and run the humble container"
 }
 
 set +o errexit
@@ -114,7 +112,7 @@ done
 
 UBUNTU_DISTRO=$(ubuntu_distro_for "${ROS_DISTRO}") || {
     >&2 echo "Unsupported ROS 2 distribution '${ROS_DISTRO}'."
-    >&2 echo "Supported distributions: humble, jazzy."
+    >&2 echo "Supported distributions: jazzy."
     exit 1
 }
 
