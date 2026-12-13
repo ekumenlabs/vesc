@@ -1,0 +1,11 @@
+# Parameters of the sensor broadcasters used by the test fixture.
+
+imu_sensor_broadcaster:
+  ros__parameters:
+    sensor_name: vesc_imu
+    frame_id: imu_link
+
+magnetometer_broadcaster:
+  ros__parameters:
+    sensor_name: vesc_imu
+    frame_id: imu_link
