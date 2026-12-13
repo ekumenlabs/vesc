@@ -138,7 +138,7 @@
 - [ ] Verify state interface mirrors commanded value
 
 ### Current/Effort Command (Amperes)
-- [ ] Command current in Amperes using `effort` interface
+- [ ] Command current in Amperes using the `current` interface
 - [ ] Verify value is sent to VESC `setCurrent()`
 - [ ] Test positive values (forward torque)
 - [ ] Test negative values (reverse torque)
@@ -160,6 +160,8 @@
 - [ ] Brake current should be positive (magnitude of braking force)
 
 ## Published Topics
+
+Both topics are only published when the `publish_raw_state` hardware parameter is `true`.
 
 - [ ] Verify `~/vesc_state` topic publishes `vesc_msgs::msg::VescState` messages
 - [ ] Verify `~/vesc_imu` topic publishes `vesc_msgs::msg::VescImuStamped` messages
