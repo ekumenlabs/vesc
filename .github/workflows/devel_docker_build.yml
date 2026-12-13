@@ -1,0 +1,52 @@
+name: Unit tests run in CI
+
+on:
+  push:
+    branches:
+      - main
+      - jazzy
+      - jazzy-dev
+
+  pull_request:
+    branches:
+      - main
+      - jazzy
+      - jazzy-dev
+
+concurrency:
+  group: '${{ github.workflow }} @ ${{ github.event.pull_request.head.label || github.head_ref || github.ref }}'
+  cancel-in-progress: true
+
+env:
+  ROS_DOMAIN_ID: 88
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        ros_distro:
+          - humble
+          - jazzy
+
+    name: unit-tests (${{ matrix.ros_distro }})
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v7
+
+    - name: Pre-build docker image
+      run: |
+        ./docker/run.sh --distro ${{ matrix.ros_distro }} --build -- echo "We have a working image!"
+
+    # vesc_hardware targets the Jazzy-and-newer hardware_interface API, so it is
+    # skipped on humble until it is made distro-portable.
+    - name: Build code and run tests
+      run: |
+        ./docker/run.sh --distro ${{ matrix.ros_distro }} --build -- bash -c '   \
+        rm -rf build/* install/* log/*                                     && \
+        SKIP="${{ matrix.ros_distro == 'humble' && '--packages-skip vesc_hardware' || '' }}" && \
+        colcon build --symlink-install $SKIP                               && \
+        . install/setup.bash                                               && \
+        colcon test $SKIP                                                  && \
+        echo "CI test runner completed."                                   '
