@@ -32,6 +32,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 #include <unordered_map>
 
@@ -141,6 +142,19 @@ public:
   hardware_interface::return_type
   write(const rclcpp::Time & time, const rclcpp::Duration & period) override;
 
+  /**
+   * \brief Track the command interfaces claimed by controllers.
+   * \param start_interfaces Interfaces being claimed.
+   * \param stop_interfaces Interfaces being released.
+   * \return return_type::OK.
+   *
+   * Commands are only sent to the VESC for claimed interfaces, so the hardware
+   * does not push default or stale targets between controller switches.
+   */
+  hardware_interface::return_type perform_command_mode_switch(
+    const std::vector<std::string> & start_interfaces,
+    const std::vector<std::string> & stop_interfaces) override;
+
 private:
   enum class ComponentGroup
   {
@@ -243,6 +257,9 @@ private:
   double gear_ratio_;  // Gear ratio between motor and output
   int pole_pairs_;  // Motor pole pairs
   bool publish_raw_state_;  // Whether to publish raw VESC telemetry
+  double polling_frequency_;  // Telemetry polling rate
+  bool polled_once_{true};  // Whether a poll was issued since activation
+  rclcpp::Time last_poll_time_;
 
   // Background (packet callback) thread's copy: written directly from VESC
   // packets, then pushed into hw_state_box_ for the RT thread to pick up.
@@ -260,6 +277,7 @@ private:
   // Interface availability tracking
   std::unordered_map<std::string, StateInterfaceData> state_interfaces_;
   std::unordered_map<std::string, CommandInterfaceData> command_interfaces_;
+  std::unordered_set<std::string> claimed_command_interfaces_;
 
   // VESC interface
   std::unique_ptr<vesc_driver::VescInterface> vesc_interface_;

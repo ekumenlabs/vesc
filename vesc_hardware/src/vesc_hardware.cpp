@@ -120,6 +120,18 @@ hardware_interface::CallbackReturn VescHardware::on_init(
     pole_pairs_ = 1;
   }
 
+  // Read optional telemetry polling frequency parameter (default: 50 Hz)
+  auto it_polling_frequency = info_.hardware_parameters.find("polling_frequency");
+  if (it_polling_frequency != info_.hardware_parameters.end()) {
+    polling_frequency_ = std::stod(it_polling_frequency->second);
+  } else {
+    polling_frequency_ = 50.0;
+  }
+  if (polling_frequency_ <= 0.0) {
+    RCLCPP_FATAL(get_logger(), "Parameter 'polling_frequency' must be positive");
+    return hardware_interface::CallbackReturn::ERROR;
+  }
+
   // Read optional publish_raw_state parameter (default: false)
   auto it_publish_raw_state = info_.hardware_parameters.find("publish_raw_state");
   if (it_publish_raw_state != info_.hardware_parameters.end()) {
@@ -132,6 +144,7 @@ hardware_interface::CallbackReturn VescHardware::on_init(
   RCLCPP_INFO(get_logger(), "Configured device: %s", device_.c_str());
   RCLCPP_INFO(get_logger(), "Gear ratio: %.2f, Pole pairs: %d", gear_ratio_,
               pole_pairs_);
+  RCLCPP_INFO(get_logger(), "Polling frequency: %.1f Hz", polling_frequency_);
   RCLCPP_INFO(get_logger(), "Publish raw state: %s", publish_raw_state_ ? "true" : "false");
 
   // Initialize list of supported interfaces
@@ -261,12 +274,7 @@ VescHardware::on_activate(const rclcpp_lifecycle::State & /*previous_state*/)
     return hardware_interface::CallbackReturn::ERROR;
   }
 
-  // Synchronize each claimed command with the matching state, if there is one.
-  for (const auto &[name, descr] : joint_command_interfaces_) {
-    if (has_state(name)) {
-      set_command(name, get_state(name));
-    }
-  }
+  polled_once_ = false;
 
   RCLCPP_INFO(get_logger(), "Successfully activated!");
   return hardware_interface::CallbackReturn::SUCCESS;
@@ -276,6 +284,8 @@ hardware_interface::CallbackReturn VescHardware::on_deactivate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
   RCLCPP_INFO(get_logger(), "Deactivating VESC hardware interface...");
+
+  claimed_command_interfaces_.clear();
 
   // Disconnect and destroy VESC interface
   if (vesc_interface_) {
@@ -290,13 +300,20 @@ hardware_interface::CallbackReturn VescHardware::on_deactivate(
 
 hardware_interface::return_type
 VescHardware::read(
-  const rclcpp::Time & /*time*/,
+  const rclcpp::Time & time,
   const rclcpp::Duration & /*period*/)
 {
-  // Request state and IMU data from VESC (non-blocking)
-  if (vesc_interface_) {
+  // Poll the VESC at its own rate instead of once per control cycle: the serial
+  // link cannot carry telemetry traffic at the control loop rate.
+  if (vesc_interface_ &&
+    (!polled_once_ || (time - last_poll_time_).seconds() >= 1.0 / polling_frequency_))
+  {
+    polled_once_ = true;
+    last_poll_time_ = time;
     vesc_interface_->requestState();
-    vesc_interface_->requestImuData();
+    if (!sensor_state_interfaces_.empty()) {
+      vesc_interface_->requestImuData();
+    }
   }
 
   // Best-effort refresh from the background thread's latest snapshot; keep the
@@ -333,9 +350,12 @@ VescHardware::write(
     return hardware_interface::return_type::ERROR;
   }
 
-  // Iterate through claimed interfaces
-  // Only claimed/active interfaces appear in joint_command_interfaces_
+  // Only drive interfaces claimed by a controller, so no controller switch
+  // leaves the VESC following a default or stale target.
   for (const auto &[name, descr] : joint_command_interfaces_) {
+    if (claimed_command_interfaces_.count(name) == 0) {
+      continue;
+    }
     // Extract interface type from full name "motor_joint/velocity"
     std::string interface_type = name.substr(name.find_last_of("/") + 1);
     auto it = command_interfaces_.find(interface_type);
@@ -344,6 +364,19 @@ VescHardware::write(
     }
   }
 
+  return hardware_interface::return_type::OK;
+}
+
+hardware_interface::return_type VescHardware::perform_command_mode_switch(
+  const std::vector<std::string> & start_interfaces,
+  const std::vector<std::string> & stop_interfaces)
+{
+  for (const auto & name : start_interfaces) {
+    claimed_command_interfaces_.insert(name);
+  }
+  for (const auto & name : stop_interfaces) {
+    claimed_command_interfaces_.erase(name);
+  }
   return hardware_interface::return_type::OK;
 }
 
