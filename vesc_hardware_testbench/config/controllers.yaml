@@ -1,0 +1,17 @@
+# Controller types loaded by the controller manager.
+
+controller_manager:
+  ros__parameters:
+    update_rate: 50
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    forward_position_controller:
+      type: forward_command_controller/ForwardCommandController
+    forward_velocity_controller:
+      type: forward_command_controller/ForwardCommandController
+    servo_forward_controller:
+      type: forward_command_controller/ForwardCommandController
+    imu_sensor_broadcaster:
+      type: imu_sensor_broadcaster/IMUSensorBroadcaster
+    magnetometer_broadcaster:
+      type: magnetometer_broadcaster/MagnetometerBroadcaster
