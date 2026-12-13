@@ -21,15 +21,9 @@ To build or rebuild the Docker image:
 ./run.sh --build
 ```
 
-### Selecting the ROS 2 Distribution
+### ROS 2 Distribution
 
-By default the container is built for Jazzy. Use `--distro` (`-d`) to build and run it for Humble instead:
-
-```bash
-./run.sh -d humble --build -- bash
-```
-
-Supported distributions are `humble` and `jazzy` (default). Each one keeps its own image (`vesc_devel:<distro>`) and container, so they can coexist.
+The development image is built for ROS 2 Jazzy. The `--distro` (`-d`) option exists for future distributions but currently only accepts `jazzy`.
 
 ### Running Commands Directly
 
