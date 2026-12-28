@@ -62,8 +62,8 @@ TEST_F(SteeringMappingFactoryTest, LoadsPiecewiseCalibrationWithoutLinearParamet
   options.append_parameter_override("steering_mapping_method", "piecewise_linear");
   options.append_parameter_override(
     "steering_mapping_servo_positions", std::vector<double>{0.25, 0.5, 0.75});
-  options.append_parameter_override("steering_mapping_angles",
-      std::vector<double>{0.5, 0.0, -0.25});
+  options.append_parameter_override(
+    "steering_mapping_angles", std::vector<double>{0.5, 0.0, -0.25});
   rclcpp::Node node("piecewise_test", options);
   const auto mapping = makeSteeringMapping(node);
   EXPECT_DOUBLE_EQ(mapping->steering2servo(0.25), 0.375);
