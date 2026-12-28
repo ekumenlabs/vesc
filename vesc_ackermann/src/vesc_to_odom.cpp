@@ -36,6 +36,8 @@
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <vesc_msgs/msg/vesc_state_stamped.hpp>
 
+#include "vesc_ackermann/linear_steering_mapping.hpp"
+
 namespace vesc_ackermann
 {
 
@@ -64,10 +66,9 @@ VescToOdom::VescToOdom(const rclcpp::NodeOptions & options)
   speed_to_erpm_offset_ = declare_parameter<double>("speed_to_erpm_offset");
 
   if (use_servo_cmd_) {
-    steering_to_servo_gain_ =
-      declare_parameter<double>("steering_angle_to_servo_gain");
-    steering_to_servo_offset_ =
-      declare_parameter<double>("steering_angle_to_servo_offset");
+    steering_mapping_ = std::make_unique<LinearSteeringMapping>(
+      declare_parameter<double>("steering_angle_to_servo_gain"),
+      declare_parameter<double>("steering_angle_to_servo_offset"));
     wheelbase_ = declare_parameter<double>("wheelbase");
   }
 
@@ -103,10 +104,9 @@ void VescToOdom::vescStateCallback(const VescStateStamped::SharedPtr state)
   if (std::fabs(current_speed) < 0.05) {
     current_speed = 0.0;
   }
-  double current_steering_angle(0.0), current_angular_velocity(0.0);
+  double current_angular_velocity(0.0);
   if (use_servo_cmd_) {
-    current_steering_angle =
-      (last_servo_cmd_->data - steering_to_servo_offset_) / steering_to_servo_gain_;
+    const double current_steering_angle = steering_mapping_->servo2steering(last_servo_cmd_->data);
     current_angular_velocity = current_speed * tan(current_steering_angle) / wheelbase_;
   }
 

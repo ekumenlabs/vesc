@@ -31,9 +31,13 @@
 #ifndef VESC_ACKERMANN__ACKERMANN_TO_VESC_HPP_
 #define VESC_ACKERMANN__ACKERMANN_TO_VESC_HPP_
 
+#include <memory>
+
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/float64.hpp>
+
+#include "vesc_ackermann/steering_mapping_interface.hpp"
 
 namespace vesc_ackermann
 {
@@ -50,9 +54,7 @@ private:
   // ROS parameters
   // conversion gain and offset
   double speed_to_erpm_gain_, speed_to_erpm_offset_;
-  double steering_to_servo_gain_, steering_to_servo_offset_;
-
-  /** @todo consider also providing an interpolated look-up table conversion */
+  std::unique_ptr<SteeringMappingInterface> steering_mapping_;
 
   // ROS services
   rclcpp::Publisher<Float64>::SharedPtr erpm_pub_;
