@@ -248,7 +248,7 @@ void VescDriver::vescPacketCallback(const std::shared_ptr<VescPacket const> & pa
     imu_msg.imu.orientation.y = imuData->q_y();
     imu_msg.imu.orientation.z = imuData->q_z();
 
-    constexpr double STANDARD_GRAVITY = 9.80665;
+    constexpr double STANDARD_GRAVITY = 9.81;
     std_imu_msg.linear_acceleration.x = imuData->acc_x() * STANDARD_GRAVITY;
     std_imu_msg.linear_acceleration.y = imuData->acc_y() * STANDARD_GRAVITY;
     std_imu_msg.linear_acceleration.z = imuData->acc_z() * STANDARD_GRAVITY;
