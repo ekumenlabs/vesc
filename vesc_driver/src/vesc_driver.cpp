@@ -49,6 +49,7 @@ using std::placeholders::_1;
 using std_msgs::msg::Float64;
 using vesc_msgs::msg::VescStateStamped;
 using sensor_msgs::msg::Imu;
+using sensor_msgs::msg::MagneticField;
 
 VescDriver::VescDriver(const rclcpp::NodeOptions & options)
 : rclcpp::Node("vesc_driver", options),
@@ -68,6 +69,10 @@ VescDriver::VescDriver(const rclcpp::NodeOptions & options)
 {
   // get vesc serial port address
   std::string port = declare_parameter<std::string>("port", "");
+  imu_frame_ = declare_parameter<std::string>("imu_frame", "imu");
+  if (imu_frame_.empty()) {
+    throw std::invalid_argument("imu_frame must be nonempty");
+  }
 
   // attempt to connect to the serial port
   try {
@@ -82,6 +87,7 @@ VescDriver::VescDriver(const rclcpp::NodeOptions & options)
   state_pub_ = create_publisher<VescStateStamped>("sensors/core", rclcpp::QoS{10});
   imu_pub_ = create_publisher<VescImuStamped>("sensors/imu", rclcpp::QoS{10});
   imu_std_pub_ = create_publisher<Imu>("sensors/imu/raw", rclcpp::QoS{10});
+  imu_mag_pub_ = create_publisher<MagneticField>("sensors/imu/mag", rclcpp::QoS{10});
 
   // since vesc state does not include the servo position, publish the commanded
   // servo position as a "sensor"
@@ -217,7 +223,9 @@ void VescDriver::vescPacketCallback(const std::shared_ptr<VescPacket const> & pa
     auto imu_msg = VescImuStamped();
     auto std_imu_msg = Imu();
     imu_msg.header.stamp = now();
+    imu_msg.header.frame_id = imu_frame_;
     std_imu_msg.header.stamp = now();
+    std_imu_msg.header.frame_id = imu_frame_;
 
     imu_msg.imu.ypr.x = imuData->roll();
     imu_msg.imu.ypr.y = imuData->pitch();
@@ -240,7 +248,7 @@ void VescDriver::vescPacketCallback(const std::shared_ptr<VescPacket const> & pa
     imu_msg.imu.orientation.y = imuData->q_y();
     imu_msg.imu.orientation.z = imuData->q_z();
 
-    constexpr double STANDARD_GRAVITY = 9.80665;
+    constexpr double STANDARD_GRAVITY = 9.81;
     std_imu_msg.linear_acceleration.x = imuData->acc_x() * STANDARD_GRAVITY;
     std_imu_msg.linear_acceleration.y = imuData->acc_y() * STANDARD_GRAVITY;
     std_imu_msg.linear_acceleration.z = imuData->acc_z() * STANDARD_GRAVITY;
@@ -255,9 +263,18 @@ void VescDriver::vescPacketCallback(const std::shared_ptr<VescPacket const> & pa
     std_imu_msg.orientation.y = imuData->q_y();
     std_imu_msg.orientation.z = imuData->q_z();
 
+    // VESC reports the magnetic field in microtesla; MagneticField uses tesla
+    constexpr double MICROTESLA_TO_TESLA = 1e-6;
+    auto mag_msg = MagneticField();
+    mag_msg.header.stamp = std_imu_msg.header.stamp;
+    mag_msg.header.frame_id = imu_frame_;
+    mag_msg.magnetic_field.x = imuData->mag_x() * MICROTESLA_TO_TESLA;
+    mag_msg.magnetic_field.y = imuData->mag_y() * MICROTESLA_TO_TESLA;
+    mag_msg.magnetic_field.z = imuData->mag_z() * MICROTESLA_TO_TESLA;
 
     imu_pub_->publish(imu_msg);
     imu_std_pub_->publish(std_imu_msg);
+    imu_mag_pub_->publish(mag_msg);
   }
   auto & clk = *this->get_clock();
   RCLCPP_DEBUG_THROTTLE(

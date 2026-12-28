@@ -1,0 +1,19 @@
+# Parameters of the forward controllers used by the test fixture.
+
+forward_position_controller:
+  ros__parameters:
+    joints:
+      - motor_joint
+    interface_name: position
+
+forward_velocity_controller:
+  ros__parameters:
+    joints:
+      - motor_joint
+    interface_name: velocity
+
+servo_forward_controller:
+  ros__parameters:
+    joints:
+      - servo_joint
+    interface_name: servo
