@@ -41,6 +41,8 @@
 #include <std_msgs/msg/float64.hpp>
 #include <vesc_msgs/msg/vesc_state_stamped.hpp>
 
+#include "vesc_ackermann/steering_mapping_interface.hpp"
+
 namespace vesc_ackermann
 {
 
@@ -61,7 +63,7 @@ private:
   bool use_servo_cmd_;
   // conversion gain and offset
   double speed_to_erpm_gain_, speed_to_erpm_offset_;
-  double steering_to_servo_gain_, steering_to_servo_offset_;
+  std::unique_ptr<SteeringMappingInterface> steering_mapping_;
   double wheelbase_;
   bool publish_tf_;
 

@@ -37,6 +37,8 @@
 #include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
 #include <std_msgs/msg/float64.hpp>
 
+#include "vesc_ackermann/linear_steering_mapping.hpp"
+
 namespace vesc_ackermann
 {
 
@@ -50,10 +52,9 @@ AckermannToVesc::AckermannToVesc(const rclcpp::NodeOptions & options)
   // get conversion parameters
   speed_to_erpm_gain_ = declare_parameter<double>("speed_to_erpm_gain");
   speed_to_erpm_offset_ = declare_parameter<double>("speed_to_erpm_offset");
-  steering_to_servo_gain_ =
-    declare_parameter<double>("steering_angle_to_servo_gain");
-  steering_to_servo_offset_ =
-    declare_parameter<double>("steering_angle_to_servo_offset");
+  steering_mapping_ = std::make_unique<LinearSteeringMapping>(
+    declare_parameter<double>("steering_angle_to_servo_gain"),
+    declare_parameter<double>("steering_angle_to_servo_offset"));
 
   // create publishers to vesc electric-RPM (speed) and servo commands
   erpm_pub_ = create_publisher<Float64>("commands/motor/speed", 10);
@@ -72,7 +73,7 @@ void AckermannToVesc::ackermannCmdCallback(const AckermannDriveStamped::SharedPt
 
   // calc steering angle (servo)
   Float64 servo_msg;
-  servo_msg.data = steering_to_servo_gain_ * cmd->drive.steering_angle + steering_to_servo_offset_;
+  servo_msg.data = steering_mapping_->steering2servo(cmd->drive.steering_angle);
 
   // publish
   if (rclcpp::ok()) {
