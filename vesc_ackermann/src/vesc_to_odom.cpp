@@ -36,7 +36,7 @@
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <vesc_msgs/msg/vesc_state_stamped.hpp>
 
-#include "vesc_ackermann/linear_steering_mapping.hpp"
+#include "vesc_ackermann/steering_mapping_factory.hpp"
 
 namespace vesc_ackermann
 {
@@ -66,9 +66,7 @@ VescToOdom::VescToOdom(const rclcpp::NodeOptions & options)
   speed_to_erpm_offset_ = declare_parameter<double>("speed_to_erpm_offset");
 
   if (use_servo_cmd_) {
-    steering_mapping_ = std::make_unique<LinearSteeringMapping>(
-      declare_parameter<double>("steering_angle_to_servo_gain"),
-      declare_parameter<double>("steering_angle_to_servo_offset"));
+    steering_mapping_ = makeSteeringMapping(*this);
     wheelbase_ = declare_parameter<double>("wheelbase");
   }
 
