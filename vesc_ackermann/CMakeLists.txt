@@ -42,8 +42,14 @@ if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
 
-  ament_add_gtest(test_steering_mapping test/test_steering_mapping.cpp)
-  target_include_directories(test_steering_mapping PRIVATE include)
+  ament_add_gtest(test_linear_steering_mapping
+    test/test_linear_steering_mapping.cpp)
+  target_include_directories(test_linear_steering_mapping PRIVATE include)
+
+  ament_add_gtest(test_piecewise_linear_steering_mapping
+    test/test_piecewise_linear_steering_mapping.cpp)
+  target_include_directories(test_piecewise_linear_steering_mapping
+    PRIVATE include)
 endif()
 
 ament_auto_package(
