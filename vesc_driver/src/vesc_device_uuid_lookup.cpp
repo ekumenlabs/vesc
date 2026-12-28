@@ -29,18 +29,18 @@ namespace vesc_driver
 using std::placeholders::_1;
 
 VescDeviceLookup::VescDeviceLookup(std::string name)
-: vesc_(
+: device_(name),
+  ready_(false),
+  vesc_(
     std::string(),
     std::bind(&VescDeviceLookup::vescPacketCallback, this, _1),
     std::bind(&VescDeviceLookup::vescErrorCallback, this, _1)
-),
-  ready_(false),
-  device_(name)
+  )
 {
   try {
     vesc_.connect(device_);
     vesc_.requestFWVersion();
-  } catch (SerialException e) {
+  } catch (SerialException & e) {
     std::cerr << "VESC error on port " << device_ << std::endl << e.what() << std::endl;
     return;
   }

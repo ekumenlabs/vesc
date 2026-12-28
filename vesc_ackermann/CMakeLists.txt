@@ -24,22 +24,36 @@ ament_auto_add_library(${PROJECT_NAME} SHARED
 )
 
 # register nodes as components
-rclcpp_components_register_node(${PROJECT_NAME}
-  PLUGIN vesc_ackermann::AckermannToVesc
-  EXECUTABLE ackermann_to_vesc_node
+rclcpp_components_register_nodes(${PROJECT_NAME}
+  "vesc_ackermann::AckermannToVesc"
+  "vesc_ackermann::VescToOdom"
 )
-rclcpp_components_register_node(${PROJECT_NAME}
-  PLUGIN vesc_ackermann::VescToOdom
-  EXECUTABLE vesc_to_odom_node
-)
+
+ament_auto_add_executable(ackermann_to_vesc_node src/ackermann_to_vesc_main.cpp)
+ament_auto_add_executable(vesc_to_odom_node src/vesc_to_odom_main.cpp)
 
 #############
 ## Testing ##
 #############
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
+
+  ament_add_gtest(test_linear_steering_mapping
+    test/test_linear_steering_mapping.cpp)
+  target_include_directories(test_linear_steering_mapping PRIVATE include)
+
+  ament_add_gtest(test_piecewise_linear_steering_mapping
+    test/test_piecewise_linear_steering_mapping.cpp)
+  target_include_directories(test_piecewise_linear_steering_mapping
+    PRIVATE include)
+
+  ament_add_gtest(test_steering_mapping_factory
+    test/test_steering_mapping_factory.cpp)
+  target_include_directories(test_steering_mapping_factory PRIVATE include)
+  ament_target_dependencies(test_steering_mapping_factory rcl_interfaces rclcpp)
 endif()
 
 ament_auto_package(
